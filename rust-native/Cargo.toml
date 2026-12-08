@@ -7,6 +7,12 @@ license = "GPL-3.0-or-later"
 edition = "2024"
 rust-version = "1.95"
 
+[features]
+default = []
+phoenix-native-foundation = ["dep:phoenix-base"]
+phoenix-native-backend = ["phoenix-native-foundation", "dep:phoenix-api"]
+phoenix-native-voice = ["phoenix-native-backend", "dep:phoenix-voice"]
+
 [build-dependencies]
 tauri-build = "=3.0.0-alpha.4"
 
@@ -14,13 +20,19 @@ tauri-build = "=3.0.0-alpha.4"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = "=3.0.0-alpha.6"
+tauri = { version = "=3.0.0-alpha.6", features = ["tray-icon"] }
 tauri-plugin-opener = "=3.0.0-alpha.3"
 tauri-plugin-single-instance = "=3.0.0-alpha.3"
 tempfile = "3"
 tokio = { version = "1", features = ["time"] }
 url = "2"
 percent-encoding = "2"
+notify-rust = "4.19"
+
+# Pinned to a reviewed upstream revision; opt-in so the default WebView build stays lightweight.
+phoenix-api = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "e52c6942a48b27ec3ee45df7bcbd21fe5f80a288", path = "crates/phoenix-api", optional = true }
+phoenix-base = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "e52c6942a48b27ec3ee45df7bcbd21fe5f80a288", path = "crates/phoenix-base", optional = true }
+phoenix-voice = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "e52c6942a48b27ec3ee45df7bcbd21fe5f80a288", path = "crates/phoenix-voice", features = ["audio"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-runtime-cef = { version = "=3.0.0-alpha.7", features = ["devtools", "unstable"] }

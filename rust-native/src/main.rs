@@ -4,8 +4,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+mod autostart;
 mod deep_link;
+mod diagnostics;
 mod media;
+mod notifications;
+mod phoenix;
 
 use std::{fs, io::Write, path::PathBuf};
 
@@ -13,16 +17,20 @@ use media::{AudioLinkRequest, VenmicRuntime};
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, WebviewUrl, WebviewWindow,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
     webview::{PermissionKind, PermissionResponse, WebviewWindowBuilder},
 };
 use tauri_plugin_opener::OpenerExt;
 #[cfg(target_os = "linux")]
 use tauri_runtime_cef::Cef;
 use url::Url;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const DISCORD_APP_URL: &str = "https://discord.com/app";
 const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 const INIT_BRIDGE: &str = include_str!("../assets/bridge.js");
+static TRAY_ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     let directory = app
@@ -50,7 +58,9 @@ fn default_settings() -> Value {
         "disableSmoothScroll": false,
         "appBadge": true,
         "openLinksWithElectron": false,
-        "webRTCIPHandlingPolicy": "default"
+        "webRTCIPHandlingPolicy": "default",
+        "autoStart": false,
+        "startMinimized": false
     })
 }
 
@@ -136,6 +146,55 @@ fn close_window(window: WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 fn focus_window(window: WebviewWindow) -> Result<(), String> {
     window.set_focus().map_err(|error| error.to_string())
+}
+
+
+#[tauri::command]
+fn get_autostart_enabled() -> bool {
+    autostart::is_enabled()
+}
+
+#[tauri::command]
+fn set_autostart_enabled(enabled: bool) -> Result<(), String> {
+    autostart::set_enabled(enabled)
+}
+
+#[tauri::command]
+fn show_native_notification(title: String, body: String) -> Result<(), String> {
+    notifications::show(&title, &body)
+}
+
+#[tauri::command]
+fn get_diagnostics(app: AppHandle) -> Value {
+    diagnostics::collect(&app)
+}
+
+fn init_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> Result<(), Box<dyn std::error::Error>> {
+    let open = MenuItem::with_id(app, "open", "Open Vesktop", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Vesktop", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("Vesktop")
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+
+    builder.build(app)?;
+    TRAY_ENABLED.store(true, Ordering::Release);
+    Ok(())
 }
 
 #[tauri::command]
@@ -239,6 +298,7 @@ fn main() {
 
     let app = builder
         .manage(VenmicRuntime::default())
+        .manage(phoenix::Runtime::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 navigate_to_deep_link(&window, &args);
@@ -270,10 +330,23 @@ fn main() {
             media_list_audio_sources,
             media_start_audio_routing,
             media_unmute_audio_routing,
-            media_stop_audio_routing
+            media_stop_audio_routing,
+            get_autostart_enabled,
+            set_autostart_enabled,
+            show_native_notification,
+            get_diagnostics,
+            phoenix::connect,
+            phoenix::get_guilds,
+            phoenix::disconnect
         ])
         .setup(|app| {
             let opener_handle = app.handle().clone();
+
+            let settings = get_settings(app.handle().clone()).unwrap_or_else(|_| default_settings());
+            let tray_enabled = settings.get("tray").and_then(Value::as_bool).unwrap_or(true);
+            if tray_enabled {
+                init_tray(app)?;
+            }
 
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             if let Err(error) = deep_link::register_protocol() {
@@ -281,11 +354,14 @@ fn main() {
             }
 
             let args = std::env::args().collect::<Vec<_>>();
-            let discord_url = deep_link::initial_url(&args)
+            let initial_deep_link = deep_link::initial_url(&args);
+            let start_minimized = args.iter().any(|arg| arg == "--start-minimized") && initial_deep_link.is_none();
+            let discord_url = initial_deep_link
                 .unwrap_or_else(|| Url::parse(DISCORD_APP_URL).expect("DISCORD_APP_URL is valid"));
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(discord_url))
-                .title("Vesktop Rust Preview")
+                .title("Vesktop")
+                .visible(!start_minimized)
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(940.0, 500.0)
                 .initialization_script(INIT_BRIDGE)
@@ -307,5 +383,30 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Vesktop webview runtime failed to build");
 
-    app.run(|_app, _event| {});
+    #[cfg(feature = "phoenix-native-foundation")]
+    {
+        phoenix_base::perf::start();
+        phoenix_base::perf::mark("vesktop_runtime_started");
+        phoenix_base::memory::init();
+    }
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::WindowEvent { label, event, .. } = event {
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. }
+                    if label == "main" && TRAY_ENABLED.load(Ordering::Acquire) =>
+                {
+                    api.prevent_close();
+                    if let Some(window) = app_handle.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
+                tauri::WindowEvent::Focused(false) if label == "main" => {
+                    #[cfg(feature = "phoenix-native-foundation")]
+                    phoenix_base::memory::release_soon();
+                }
+                _ => {}
+            }
+        }
+    });
 }

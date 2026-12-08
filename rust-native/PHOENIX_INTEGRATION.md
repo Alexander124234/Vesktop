@@ -45,3 +45,19 @@ a second Discord UI running beside Vesktop.
 
 This keeps every integration incremental and reversible, and avoids pulling Phoenix's full
 38-crate application into Vesktop just to reuse one desktop feature.
+
+
+## Desktop commands
+
+The native shell now exposes Tauri commands for tray-aware close behavior, enabling/disabling
+autostart, native notifications and a privacy-conscious diagnostics snapshot. Autostart writes
+platform-specific startup entries; it never copies account credentials. The tray menu has Open
+and Quit actions. Close-to-tray is only enabled when the tray itself was successfully created.
+
+## Backend contract
+
+The Phoenix backend crate itself is GPUI-coupled, so the Tauri shell does not link its GPUI app
+types. Instead, `rust-native/src/phoenix.rs` adapts the lower-level Phoenix REST client and
+Gateway into Tauri commands/events. It returns a minimal current-user identity, exposes a guild
+list, and sends gateway event *types only* to the WebView. It does not serialize gateway debug
+payloads because message events may contain private content.

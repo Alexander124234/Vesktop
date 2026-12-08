@@ -104,3 +104,19 @@ XDG desktop handler. Channel/message, invite, and template links are normalized 
 
 The runtime is now selected explicitly: Linux uses CEF, while Windows and macOS select Tauri's
 Wry runtime (WebView2 on Windows and WKWebView on macOS).
+
+
+## Project Phoenix native foundations
+
+The Rust preview now integrates selected reusable desktop services from
+[Project Phoenix](https://github.com/RoxasYTB/project-phoenix), pinned to revision
+`e52c6942a48b27ec3ee45df7bcbd21fe5f80a288`. The integration covers native tray behavior,
+autostart, desktop notifications, diagnostics and an optional REST/gateway adapter.
+
+Optional build features:
+- `phoenix-native-foundation`: startup timings and memory trimming from `phoenix-base`.
+- `phoenix-native-backend`: Phoenix REST plus Gateway bridge; requires explicit connection.
+- `phoenix-native-voice`: links Phoenix's voice/audio implementation for further integration work.
+
+The normal WebView/Vencord build does not start a second Discord session or persist a token.
+See [`PHOENIX_INTEGRATION.md`](PHOENIX_INTEGRATION.md) for details and remaining gaps.
