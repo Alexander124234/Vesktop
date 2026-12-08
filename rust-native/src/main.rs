@@ -275,6 +275,7 @@ fn main() {
         .setup(|app| {
             let opener_handle = app.handle().clone();
 
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             if let Err(error) = deep_link::register_protocol() {
                 eprintln!("[Vesktop Rust] Could not register the discord:// protocol: {error}");
             }
