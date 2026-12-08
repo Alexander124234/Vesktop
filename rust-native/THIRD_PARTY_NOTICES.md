@@ -13,8 +13,10 @@ This Vesktop preview adapts the Discord URL parsing and routing-target conversio
 
 The implementation was adapted to Vesktop's Tauri window and uses the same Discord URL
 families while translating accepted links to a `https://discord.com/` URL before navigation.
-No Phoenix GPUI UI, REST client, gateway, authentication, or voice implementation is included
-in this first integration.
+The Phoenix GPUI UI is not included. The REST client and Gateway are now optional Cargo
+dependencies behind `phoenix-native-backend`, with a Tauri adapter in `rust-native/src/phoenix.rs`.
+The voice crate is an optional dependency behind `phoenix-native-voice`, but its media pipeline
+is not yet connected to Discord's WebView tracks.
 
 
 ## Additional Project Phoenix-derived components

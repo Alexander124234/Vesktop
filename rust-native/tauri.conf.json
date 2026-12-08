@@ -19,7 +19,8 @@
     "bundle": {
         "active": false,
         "icon": [
-            "../build/icon.ico"
+            "../build/icon.ico",
+            "icons/icon.png"
         ]
     }
 }
