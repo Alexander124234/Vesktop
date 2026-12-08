@@ -1,6 +1,6 @@
 {
     "$schema": "https://schema.tauri.app/config/3",
-    "productName": "Vesktop Rust Preview",
+    "productName": "Vesktop",
     "version": "0.1.0",
     "identifier": "dev.vencord.vesktop.rust",
     "build": {
@@ -10,11 +10,17 @@
         "withGlobalTauri": true,
         "windows": [],
         "security": {
-            "capabilities": ["discord-main"]
+            "capabilities": [
+                "discord-main",
+                "native-settings"
+            ]
         }
     },
     "bundle": {
         "active": false,
-        "icon": ["../build/icon.ico"]
+        "icon": [
+            "../build/icon.ico",
+            "icons/icon.png"
+        ]
     }
 }
