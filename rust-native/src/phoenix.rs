@@ -9,7 +9,7 @@
  */
 
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{Emitter, State, WebviewWindow};
 
 #[derive(Default)]
 pub struct Runtime {
@@ -82,15 +82,31 @@ fn gateway_event_type(event: &phoenix_api::GatewayEvent) -> &'static str {
     }
 }
 
+fn require_native_settings(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == "native-settings" {
+        Ok(())
+    } else {
+        Err("Phoenix backend access is restricted to Vesktop's local settings window.".to_owned())
+    }
+}
+
 #[tauri::command]
-pub async fn connect(app: AppHandle, runtime: State<'_, Runtime>, token: String) -> Result<Value, String> {
+pub async fn connect(window: WebviewWindow, runtime: State<'_, Runtime>, token: String) -> Result<Value, String> {
+    require_native_settings(&window)?;
+
     #[cfg(not(feature = "phoenix-native-backend"))]
     {
-        let _ = (app, runtime, token);
+        let _ = (window, runtime, token);
         Err("The Phoenix native backend is not included in this build. Rebuild with --features phoenix-native-backend.".to_owned())
     }
 
-    #[cfg(feature = "phoenix-native-backend")]
+    #[cfg(all(feature = "phoenix-native-backend", not(target_os = "linux")))]
+    {
+        let _ = (window, runtime, token);
+        Err("The pinned Phoenix REST client currently hard-codes Linux client properties and request headers. Native REST/gateway mode is Linux-only until the upstream API layer is made platform-aware.".to_owned())
+    }
+
+    #[cfg(all(feature = "phoenix-native-backend", target_os = "linux"))]
     {
         let token = token.trim().to_owned();
         if token.is_empty() {
@@ -107,12 +123,12 @@ pub async fn connect(app: AppHandle, runtime: State<'_, Runtime>, token: String)
         config.properties = properties;
         let (gateway, mut events) = phoenix_api::Gateway::spawn(config);
 
-        let event_app = app.clone();
+        let event_window = window.clone();
         tauri::async_runtime::spawn(async move {
             while let Some(event) = events.recv().await {
                 // Send only an event kind. Never stringify gateway payloads: they can contain
                 // private message bodies and user data.
-                let _ = event_app.emit("vesktop:phoenix-gateway", json!({ "type": gateway_event_type(&event) }));
+                let _ = event_window.emit("vesktop:phoenix-gateway", json!({ "type": gateway_event_type(&event) }));
             }
         });
 
@@ -131,10 +147,12 @@ pub async fn connect(app: AppHandle, runtime: State<'_, Runtime>, token: String)
 }
 
 #[tauri::command]
-pub async fn get_guilds(runtime: State<'_, Runtime>) -> Result<Value, String> {
+pub async fn get_guilds(window: WebviewWindow, runtime: State<'_, Runtime>) -> Result<Value, String> {
+    require_native_settings(&window)?;
+
     #[cfg(not(feature = "phoenix-native-backend"))]
     {
-        let _ = runtime;
+        let _ = (window, runtime);
         Err("The Phoenix native backend is not included in this build. Rebuild with --features phoenix-native-backend.".to_owned())
     }
 
@@ -151,10 +169,12 @@ pub async fn get_guilds(runtime: State<'_, Runtime>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn disconnect(runtime: State<'_, Runtime>) -> Result<(), String> {
+pub fn disconnect(window: WebviewWindow, runtime: State<'_, Runtime>) -> Result<(), String> {
+    require_native_settings(&window)?;
+
     #[cfg(not(feature = "phoenix-native-backend"))]
     {
-        let _ = runtime;
+        let _ = (window, runtime);
         Ok(())
     }
 

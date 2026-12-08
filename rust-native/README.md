@@ -111,7 +111,9 @@ Wry runtime (WebView2 on Windows and WKWebView on macOS).
 The Rust preview now integrates selected reusable desktop services from
 [Project Phoenix](https://github.com/RoxasYTB/project-phoenix), pinned to revision
 `e52c6942a48b27ec3ee45df7bcbd21fe5f80a288`. The integration covers native tray behavior,
-autostart, desktop notifications, diagnostics and an optional REST/gateway adapter.
+autostart, desktop notifications, diagnostics and an optional REST/gateway adapter. Native
+controls are hosted in a separate local `native-settings.html` window; privileged commands
+check the invoking window label and are not exposed to Discord's remote page.
 
 Optional build features:
 - `phoenix-native-foundation`: startup timings and memory trimming from `phoenix-base`.
@@ -119,4 +121,7 @@ Optional build features:
 - `phoenix-native-voice`: links Phoenix's voice/audio implementation for further integration work.
 
 The normal WebView/Vencord build does not start a second Discord session or persist a token.
+The optional Phoenix REST/gateway connection is currently Linux-only because the pinned upstream
+REST layer still hardcodes Linux client properties and request headers; Windows and macOS commands
+return an explicit unsupported-platform error instead of misidentifying the client.
 See [`PHOENIX_INTEGRATION.md`](PHOENIX_INTEGRATION.md) for details and remaining gaps.

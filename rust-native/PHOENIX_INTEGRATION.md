@@ -49,10 +49,14 @@ This keeps every integration incremental and reversible, and avoids pulling Phoe
 
 ## Desktop commands
 
-The native shell now exposes Tauri commands for tray-aware close behavior, enabling/disabling
-autostart, native notifications and a privacy-conscious diagnostics snapshot. Autostart writes
-platform-specific startup entries; it never copies account credentials. The tray menu has Open
-and Quit actions. Close-to-tray is only enabled when the tray itself was successfully created.
+The native shell exposes a separate local `native-settings.html` window for enabling/disabling
+autostart, testing native notifications, viewing a privacy-conscious diagnostics snapshot and
+optionally starting the Phoenix REST/gateway adapter. The remote Discord WebView is restricted
+to its own settings, window-control, external-link and screen-share bridge commands; native
+settings and backend commands check the invoking window label before running. Autostart writes
+platform-specific startup entries and launches Vesktop normally at sign-in. The tray menu has
+Open, Native Settings and Quit actions. The tray handle is retained by the app, and close-to-tray
+is only enabled when the tray itself was successfully created.
 
 ## Backend contract
 
@@ -61,3 +65,13 @@ types. Instead, `rust-native/src/phoenix.rs` adapts the lower-level Phoenix REST
 Gateway into Tauri commands/events. It returns a minimal current-user identity, exposes a guild
 list, and sends gateway event *types only* to the WebView. It does not serialize gateway debug
 payloads because message events may contain private content.
+
+
+## Platform boundary
+
+The pinned Phoenix `ClientProperties::current()` and REST request header implementation still
+identifies the client as Linux. For that reason, the Tauri Phoenix REST/gateway connect command is
+currently enabled only on Linux. On Windows and macOS it returns an explicit error until the
+upstream platform identity and request headers are made platform-aware. Vesktop's WebView,
+native tray, autostart, notifications, deep links and local settings window remain separate from
+that restriction.

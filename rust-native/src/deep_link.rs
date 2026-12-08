@@ -314,6 +314,13 @@ pub fn register_protocol() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+pub fn register_protocol() -> Result<(), String> {
+    Err(
+        "The discord URL scheme must be declared in the macOS app bundle's Info.plist."
+            .to_owned(),
+    )
+}
 
 #[cfg(test)]
 mod tests {

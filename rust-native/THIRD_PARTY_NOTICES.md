@@ -15,3 +15,16 @@ The implementation was adapted to Vesktop's Tauri window and uses the same Disco
 families while translating accepted links to a `https://discord.com/` URL before navigation.
 No Phoenix GPUI UI, REST client, gateway, authentication, or voice implementation is included
 in this first integration.
+
+
+## Additional Project Phoenix-derived components
+
+The Linux autostart desktop-entry quoting in `rust-native/src/autostart.rs` is adapted from
+`crates/phoenix-desktop/src/autostart.rs` at the same upstream revision. Its attribution and
+the selected MIT license above also apply to that adapted portion.
+
+Optional Cargo dependencies `phoenix-api`, `phoenix-base`, and `phoenix-voice` are fetched
+from Project Phoenix revision `e52c6942a48b27ec3ee45df7bcbd21fe5f80a288`. Those upstream
+crates declare dual licensing under MIT OR Apache-2.0; see the upstream repository's
+[MIT](https://github.com/RoxasYTB/project-phoenix/blob/main/LICENSE-MIT) and
+[Apache-2.0](https://github.com/RoxasYTB/project-phoenix/blob/main/LICENSE-APACHE) license texts.

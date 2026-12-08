@@ -31,6 +31,7 @@ const DISCORD_APP_URL: &str = "https://discord.com/app";
 const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 const INIT_BRIDGE: &str = include_str!("../assets/bridge.js");
 static TRAY_ENABLED: AtomicBool = AtomicBool::new(false);
+static MINIMIZE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     let directory = app
@@ -59,18 +60,26 @@ fn default_settings() -> Value {
         "appBadge": true,
         "openLinksWithElectron": false,
         "webRTCIPHandlingPolicy": "default",
-        "autoStart": false,
-        "startMinimized": false
     })
 }
 
-#[tauri::command]
-fn get_version() -> String {
-    env!("CARGO_PKG_VERSION").to_owned()
+fn require_discord_main(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err("This command is only available to the Discord WebView.".to_owned())
+    }
 }
 
 #[tauri::command]
-fn get_settings(app: AppHandle) -> Result<Value, String> {
+fn get_version(window: WebviewWindow) -> Result<String, String> {
+    require_discord_main(&window)?;
+    Ok(env!("CARGO_PKG_VERSION").to_owned())
+}
+
+#[tauri::command]
+fn get_settings(app: AppHandle, window: WebviewWindow) -> Result<Value, String> {
+    require_discord_main(&window)?;
     let path = settings_file(&app)?;
 
     match fs::read_to_string(&path) {
@@ -90,7 +99,8 @@ fn get_settings(app: AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, settings: Value) -> Result<(), String> {
+fn save_settings(app: AppHandle, window: WebviewWindow, settings: Value) -> Result<(), String> {
+    require_discord_main(&window)?;
     if !settings.is_object() {
         return Err("Settings must be a JSON object.".to_owned());
     }
@@ -126,11 +136,13 @@ fn save_settings(app: AppHandle, settings: Value) -> Result<(), String> {
 
 #[tauri::command]
 fn minimize_window(window: WebviewWindow) -> Result<(), String> {
+    require_discord_main(&window)?;
     window.minimize().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 fn toggle_maximize_window(window: WebviewWindow) -> Result<(), String> {
+    require_discord_main(&window)?;
     if window.is_maximized().map_err(|error| error.to_string())? {
         window.unmaximize().map_err(|error| error.to_string())
     } else {
@@ -140,39 +152,54 @@ fn toggle_maximize_window(window: WebviewWindow) -> Result<(), String> {
 
 #[tauri::command]
 fn close_window(window: WebviewWindow) -> Result<(), String> {
+    require_discord_main(&window)?;
     window.close().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 fn focus_window(window: WebviewWindow) -> Result<(), String> {
+    require_discord_main(&window)?;
     window.set_focus().map_err(|error| error.to_string())
 }
 
 
-#[tauri::command]
-fn get_autostart_enabled() -> bool {
-    autostart::is_enabled()
+fn require_native_settings(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == "native-settings" {
+        Ok(())
+    } else {
+        Err("This native command is only available from Vesktop's local settings window.".to_owned())
+    }
 }
 
 #[tauri::command]
-fn set_autostart_enabled(enabled: bool) -> Result<(), String> {
+fn get_autostart_enabled(window: WebviewWindow) -> Result<bool, String> {
+    require_native_settings(&window)?;
+    Ok(autostart::is_enabled())
+}
+
+#[tauri::command]
+fn set_autostart_enabled(window: WebviewWindow, enabled: bool) -> Result<(), String> {
+    require_native_settings(&window)?;
     autostart::set_enabled(enabled)
 }
 
 #[tauri::command]
-fn show_native_notification(title: String, body: String) -> Result<(), String> {
+fn show_native_notification(window: WebviewWindow, title: String, body: String) -> Result<(), String> {
+    require_native_settings(&window)?;
     notifications::show(&title, &body)
 }
 
 #[tauri::command]
-fn get_diagnostics(app: AppHandle) -> Value {
-    diagnostics::collect(&app)
+fn get_diagnostics(app: AppHandle, window: WebviewWindow) -> Result<Value, String> {
+    require_native_settings(&window)?;
+    Ok(diagnostics::collect(&app))
 }
 
 fn init_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> Result<(), Box<dyn std::error::Error>> {
     let open = MenuItem::with_id(app, "open", "Open Vesktop", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "native-settings", "Native Settings", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Vesktop", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &settings, &quit])?;
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
@@ -184,6 +211,22 @@ fn init_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> Result<(), Box<dyn std::
                     let _ = window.set_focus();
                 }
             }
+            "native-settings" => {
+                if let Some(window) = app.get_webview_window("native-settings") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                } else {
+                    let _ = WebviewWindowBuilder::new(
+                        app,
+                        "native-settings",
+                        WebviewUrl::App("native-settings.html".into())
+                    )
+                    .title("Vesktop Native Settings")
+                    .inner_size(760.0, 620.0)
+                    .min_inner_size(600.0, 480.0)
+                    .build();
+                }
+            }
             "quit" => app.exit(0),
             _ => {}
         });
@@ -192,13 +235,16 @@ fn init_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> Result<(), Box<dyn std::
         builder = builder.icon(icon.clone());
     }
 
-    builder.build(app)?;
+    let tray = builder.build(app)?;
+    // Keep the tray handle alive for the lifetime of the application.
+    app.manage(tray);
     TRAY_ENABLED.store(true, Ordering::Release);
     Ok(())
 }
 
 #[tauri::command]
-fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
+fn open_external_url(app: AppHandle, window: WebviewWindow, url: String) -> Result<(), String> {
+    require_discord_main(&window)?;
     let parsed = Url::parse(&url).map_err(|error| format!("Invalid URL: {error}"))?;
 
     if !matches!(parsed.scheme(), "https" | "http" | "mailto") {
@@ -213,26 +259,32 @@ fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 async fn media_list_audio_sources(
     app: AppHandle,
+    window: WebviewWindow,
     granular: Option<bool>,
 ) -> Result<media::AudioSourcesResponse, String> {
+    require_discord_main(&window)?;
     media::list_audio_sources(app, granular.unwrap_or(false)).await
 }
 
 #[tauri::command]
 async fn media_start_audio_routing(
     app: AppHandle,
+    window: WebviewWindow,
     request: AudioLinkRequest,
 ) -> Result<(), String> {
+    require_discord_main(&window)?;
     media::start_audio_routing(app, request).await
 }
 
 #[tauri::command]
-async fn media_unmute_audio_routing(app: AppHandle) -> Result<(), String> {
+async fn media_unmute_audio_routing(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    require_discord_main(&window)?;
     media::unmute_audio_routing(app).await
 }
 
 #[tauri::command]
-async fn media_stop_audio_routing(app: AppHandle) -> Result<(), String> {
+async fn media_stop_audio_routing(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    require_discord_main(&window)?;
     media::stop_audio_routing(app).await
 }
 
@@ -344,6 +396,8 @@ fn main() {
 
             let settings = get_settings(app.handle().clone()).unwrap_or_else(|_| default_settings());
             let tray_enabled = settings.get("tray").and_then(Value::as_bool).unwrap_or(true);
+            let minimize_to_tray = settings.get("minimizeToTray").and_then(Value::as_bool).unwrap_or(true);
+            MINIMIZE_TO_TRAY.store(minimize_to_tray, Ordering::Release);
             if tray_enabled {
                 init_tray(app)?;
             }
@@ -394,10 +448,11 @@ fn main() {
         if let tauri::RunEvent::WindowEvent { label, event, .. } = event {
             match event {
                 tauri::WindowEvent::CloseRequested { api, .. }
-                    if label == "main" && TRAY_ENABLED.load(Ordering::Acquire) =>
+                    if TRAY_ENABLED.load(Ordering::Acquire)
+                        && ((label == "main" && MINIMIZE_TO_TRAY.load(Ordering::Acquire)) || label == "native-settings") =>
                 {
                     api.prevent_close();
-                    if let Some(window) = app_handle.get_webview_window("main") {
+                    if let Some(window) = app_handle.get_webview_window(&label) {
                         let _ = window.hide();
                     }
                 }

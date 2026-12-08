@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vesktop Native Settings</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#17191f;color:#f1f2f4}
+    body{margin:0;padding:28px;max-width:820px}
+    h1{font-size:24px;margin:0 0 8px}
+    p{color:#b5bac1;line-height:1.5}
+    section{background:#22252d;border:1px solid #373b46;border-radius:12px;padding:18px;margin:18px 0}
+    h2{font-size:17px;margin:0 0 8px}
+    button{background:#5865f2;border:0;border-radius:7px;color:white;padding:9px 13px;font-weight:600;cursor:pointer;margin:5px 5px 5px 0}
+    button.secondary{background:#3b3f4b}
+    input{background:#111318;border:1px solid #484d5a;border-radius:7px;color:white;padding:10px;width:min(100%,520px);box-sizing:border-box;margin:7px 0}
+    pre{background:#111318;border-radius:7px;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+    .muted{font-size:13px;color:#9da3ae}
+    #status{min-height:22px;color:#c7d0ff}
+  </style>
+</head>
+<body>
+  <h1>Vesktop Native Settings</h1>
+  <p>This local settings surface controls native desktop features. It is separate from Discord's remote WebView.</p>
+  <div id="status" role="status">Loading native settings…</div>
+
+  <section>
+    <h2>Desktop integration</h2>
+    <p>Configure whether Vesktop starts with your operating system. The startup entry launches Vesktop minimized to the tray.</p>
+    <button id="autostart" type="button">Checking autostart…</button>
+    <button id="notify" class="secondary" type="button">Test notification</button>
+  </section>
+
+  <section>
+    <h2>Diagnostics</h2>
+    <p class="muted">The report excludes Discord tokens, cookies, message contents and account identifiers.</p>
+    <button id="diagnostics" type="button">Collect diagnostics</button>
+    <pre id="diagnosticOutput">No report collected.</pre>
+  </section>
+
+  <section>
+    <h2>Experimental Phoenix native backend</h2>
+    <p>This creates a separate REST/gateway session alongside the Discord WebView. It is disabled in normal builds and does not save the supplied token. The pinned Phoenix REST layer currently uses Linux-specific client headers, so this experimental connection is enabled on Linux only.</p>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Discord session token (experimental)">
+    <div>
+      <button id="connect" type="button">Connect native backend</button>
+      <button id="guilds" class="secondary" type="button">Load server count</button>
+      <button id="disconnect" class="secondary" type="button">Disconnect</button>
+    </div>
+    <pre id="backendOutput">Not connected.</pre>
+    <p class="muted">The native voice engine is not yet connected to Discord's browser media tracks. Calls continue to use the WebView until the DAVE and media bridge is complete.</p>
+  </section>
+
+<script>
+(() => {
+  const invoke = window.__TAURI__?.core?.invoke;
+  const status = document.getElementById("status");
+  const autostart = document.getElementById("autostart");
+  const diagnosticOutput = document.getElementById("diagnosticOutput");
+  const backendOutput = document.getElementById("backendOutput");
+  const tokenInput = document.getElementById("token");
+  let autostartEnabled = false;
+
+  if (!invoke) {
+    status.textContent = "Native bridge unavailable in this build.";
+    return;
+  }
+
+  async function run(action) {
+    try {
+      status.textContent = "Working…";
+      const result = await action();
+      status.textContent = "Ready.";
+      return result;
+    } catch (error) {
+      status.textContent = String(error);
+      throw error;
+    }
+  }
+
+  async function refreshAutostart() {
+    autostartEnabled = await run(() => invoke("get_autostart_enabled"));
+    autostart.textContent = autostartEnabled ? "Disable autostart" : "Enable autostart";
+  }
+
+  autostart.addEventListener("click", async () => {
+    try {
+      await run(() => invoke("set_autostart_enabled", { enabled: !autostartEnabled }));
+      await refreshAutostart();
+    } catch {}
+  });
+
+  document.getElementById("notify").addEventListener("click", async () => {
+    try {
+      await run(() => invoke("show_native_notification", {
+        title: "Vesktop",
+        body: "Native desktop notifications are working."
+      }));
+    } catch {}
+  });
+
+  document.getElementById("diagnostics").addEventListener("click", async () => {
+    try {
+      const result = await run(() => invoke("get_diagnostics"));
+      diagnosticOutput.textContent = JSON.stringify(result, null, 2);
+    } catch {}
+  });
+
+  document.getElementById("connect").addEventListener("click", async () => {
+    const token = tokenInput.value.trim();
+    if (!token) {
+      backendOutput.textContent = "Enter a token to start the experimental native session.";
+      return;
+    }
+    try {
+      const user = await run(() => invoke("connect", { token }));
+      tokenInput.value = "";
+      backendOutput.textContent = "Connected as " + user.username + " (" + user.id + ").";
+    } catch (error) {
+      tokenInput.value = "";
+      backendOutput.textContent = String(error);
+    }
+  });
+
+  document.getElementById("guilds").addEventListener("click", async () => {
+    try {
+      const guilds = await run(() => invoke("get_guilds"));
+      backendOutput.textContent = "Loaded " + guilds.length + " servers.";
+    } catch (error) {
+      backendOutput.textContent = String(error);
+    }
+  });
+
+  document.getElementById("disconnect").addEventListener("click", async () => {
+    try {
+      await run(() => invoke("disconnect"));
+      backendOutput.textContent = "Disconnected.";
+    } catch (error) {
+      backendOutput.textContent = String(error);
+    }
+  });
+
+  refreshAutostart().catch(() => {});
+})();
+</script>
+</body>
+</html>

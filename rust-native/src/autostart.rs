@@ -65,7 +65,7 @@ fn desktop_exec_arg(executable: &Path) -> String {
 #[cfg(target_os = "linux")]
 fn linux_entry(executable: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Vesktop\nComment=Discord desktop client\nExec={} --start-minimized\nTerminal=false\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Vesktop\nComment=Discord desktop client\nExec={}\nTerminal=false\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n",
         desktop_exec_arg(executable)
     )
 }
@@ -107,7 +107,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let mut command = Command::new("reg.exe");
     if enabled {
         let executable = current_executable()?;
-        let value = format!("\"{}\" --start-minimized", executable.display());
+        let value = format!("\"{}\"", executable.display());
         command.args(["add", key, "/v", WINDOWS_VALUE, "/t", "REG_SZ", "/d", &value, "/f"]);
     } else {
         if !is_enabled() {
@@ -133,7 +133,7 @@ fn launch_agent_path() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn xml_escape(value: &str) -> String {
-    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;').replace('"', "&quot;").replace(''', "&apos;")
+    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
 #[cfg(target_os = "macos")]
@@ -154,7 +154,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
 
     let executable = xml_escape(&current_executable()?.to_string_lossy());
     let plist = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>{APP_ID}</string>\n<key>ProgramArguments</key><array><string>{executable}</string><string>--start-minimized</string></array>\n<key>RunAtLoad</key><true/>\n<key>ProcessType</key><string>Interactive</string>\n</dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>{APP_ID}</string>\n<key>ProgramArguments</key><array><string>{executable}</string></array>\n<key>RunAtLoad</key><true/>\n<key>ProcessType</key><string>Interactive</string>\n</dict></plist>\n"
     );
     atomic_write(&path, &plist)
 }
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn desktop_entry_quotes_paths_and_escapes_percent() {
         let entry = linux_entry(Path::new("/home/a user/Vesktop % build"));
-        assert!(entry.contains("Exec=\"/home/a user/Vesktop %% build\" --start-minimized\n"));
+        assert!(entry.contains("Exec=\"/home/a user/Vesktop %% build\"\n"));
         assert!(entry.contains("X-GNOME-Autostart-enabled=true"));
     }
 
