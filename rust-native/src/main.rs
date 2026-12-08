@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+mod deep_link;
 mod media;
 
 use std::{fs, io::Write, path::PathBuf};
@@ -190,6 +191,29 @@ fn is_discord_navigation(url: &Url) -> bool {
         || host.ends_with(".discord.com")
         || host == "discordapp.com"
         || host.ends_with(".discordapp.com")
+        || host == "discord.gg"
+        || host.ends_with(".discord.gg")
+        || host == "discord.new"
+        || host.ends_with(".discord.new")
+}
+
+fn deep_link_target(args: &[String]) -> Option<Url> {
+    deep_link::url_from_args(args)
+        .and_then(|raw| deep_link::parse(&raw))
+        .and_then(|target| deep_link::web_url(&target))
+}
+
+fn navigate_to_deep_link(window: &WebviewWindow, args: &[String]) {
+    let Some(url) = deep_link_target(args) else {
+        return;
+    };
+
+    if let Ok(encoded_url) = serde_json::to_string(url.as_str()) {
+        let script = format!("window.location.assign({encoded_url});");
+        if let Err(error) = window.eval(&script) {
+            eprintln!("[Vesktop Rust] Could not open Discord deep link: {error}");
+        }
+    }
 }
 
 #[cfg_attr(target_os = "linux", tauri_runtime_cef::cef_entry_point)]
@@ -208,10 +232,16 @@ fn main() {
             .persist_session_cookies(true),
     );
 
+    // Tauri 3 requires an explicit runtime. Windows uses WebView2 through Wry;
+    // macOS uses WKWebView. Linux continues to use the CEF runtime above.
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.runtime(tauri_runtime_wry::Wry::default());
+
     let app = builder
         .manage(VenmicRuntime::default())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
+                navigate_to_deep_link(&window, &args);
                 let _ = window.show();
                 let _ = window.set_focus();
             }
@@ -223,9 +253,7 @@ fn main() {
                 // Do not auto-grant the entire desktop from the app callback.
                 PermissionKind::DisplayCapture => PermissionResponse::Default,
                 // Let Chromium ask the user for microphone/camera permission.
-                PermissionKind::Camera | PermissionKind::Microphone => {
-                    PermissionResponse::Default
-                }
+                PermissionKind::Camera | PermissionKind::Microphone => PermissionResponse::Default,
                 // Leave unrelated permissions to Chromium's normal policy.
                 _ => PermissionResponse::Default,
             }
@@ -246,7 +274,14 @@ fn main() {
         ])
         .setup(|app| {
             let opener_handle = app.handle().clone();
-            let discord_url = Url::parse(DISCORD_APP_URL)?;
+
+            if let Err(error) = deep_link::register_protocol() {
+                eprintln!("[Vesktop Rust] Could not register the discord:// protocol: {error}");
+            }
+
+            let args = std::env::args().collect::<Vec<_>>();
+            let discord_url = deep_link::initial_url(&args)
+                .unwrap_or_else(|| Url::parse(DISCORD_APP_URL).expect("DISCORD_APP_URL is valid"));
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(discord_url))
                 .title("Vesktop Rust Preview")

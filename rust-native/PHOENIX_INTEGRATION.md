@@ -1,0 +1,47 @@
+# Project Phoenix integration plan
+
+Vesktop is retaining its Discord WebView and Vencord compatibility. Project Phoenix is a
+separate native GPUI Discord client with its own REST/gateway backend and voice implementation.
+Replacing the WebView with Phoenix's GPUI app would be a different product and would not
+preserve Vencord's DOM/Webpack plugin model.
+
+## Upstream
+
+- Repository: https://github.com/RoxasYTB/project-phoenix
+- Inspected revision: `e52c6942a48b27ec3ee45df7bcbd21fe5f80a288`
+- Upstream is dual-licensed MIT OR Apache-2.0. Adapted code in this branch selects MIT;
+  see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Integration boundary
+
+Use Phoenix as a source of small, isolated native-client modules and design patterns, not as
+a second Discord UI running beside Vesktop.
+
+### First integration
+
+- Adapt `phoenix-desktop/src/deeplink/mod.rs` URL parsing and target extraction.
+- Register the `discord://` protocol on Windows and Linux.
+- Route accepted channel, message, invite, and template links into the existing Discord WebView.
+- Keep external or unsupported URLs out of the internal navigation path.
+
+### Next candidates
+
+1. Port Phoenix autostart behavior behind a Vesktop-owned settings command, with platform-specific
+   implementations and tests.
+2. Port the platform-neutral portions of Phoenix's desktop notifications and diagnostics.
+3. Evaluate Phoenix voice transport as a separate experiment only after comparing DAVE, codec,
+   capture, and device behavior with the existing browser WebRTC stack.
+
+## What is deliberately not imported yet
+
+- `phoenix-app`, GPUI components, and Phoenix's native screen tree: these replace the web
+  renderer and would not run Vencord's existing UI patches.
+- `phoenix-backend` and `phoenix-api`: they own an independent user-account login, REST client,
+  and gateway connection. Running that alongside Discord's own web session would duplicate
+  authentication and realtime traffic without providing a proven benefit to the current shell.
+- `phoenix-voice`: a real native voice engine is a possible future direction, but it is not a
+  drop-in replacement for WebRTC. It must be integrated with the existing UI and tested for
+  DAVE, codec negotiation, camera, screen share, and audio-device behavior.
+
+This keeps every integration incremental and reversible, and avoids pulling Phoenix's full
+38-crate application into Vesktop just to reuse one desktop feature.

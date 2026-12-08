@@ -91,3 +91,16 @@ This is **not yet a feature-complete Vesktop replacement**. The current Electron
 - The old Discord-internal Webpack patches cannot be carried over directly because this Rust runtime does not yet load Vencord. The Rust bridge applies standards-based media constraints and sender bitrate/frame-rate limits instead; Discord-internal stereo experiments and receiver-specific sink scaling are not replicated.
 - Windows/macOS system loopback audio, Rich Presence / arRPC, tray behavior, autostart, updater, popout windows, and existing Vesktop settings UI still need platform-specific implementations.
 - The Rust preview uses a different application identifier and data directory; it does not automatically reuse the Electron profile or login session. On Windows, the WebView2 runtime is shared with other WebView2 apps but the Vesktop browser profile remains separate.
+
+
+## Project Phoenix integration
+
+The Rust preview adapts Phoenix's Discord deep-link parsing and target routing. On Windows it
+registers the `discord://` URL scheme in the current user's registry; on Linux it creates an
+XDG desktop handler. Channel/message, invite, and template links are normalized to trusted
+`https://discord.com/` destinations before they are sent to the WebView. See
+[`PHOENIX_INTEGRATION.md`](PHOENIX_INTEGRATION.md) and
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the integration boundary and attribution.
+
+The runtime is now selected explicitly: Linux uses CEF, while Windows and macOS select Tauri's
+Wry runtime (WebView2 on Windows and WKWebView on macOS).
